@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "High-precision vertical scrolling rhythm game with 2K–8K modes, .osz/.osu beatmap import, spectral auto-charting, live editor, and YouTube sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

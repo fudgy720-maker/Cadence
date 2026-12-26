@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Cadence</string>
+    <string name="app_tagline">Spatial Rhythm Engine</string>
+    <string name="search_songs_placeholder">Search songs, artists, creators</string>
+    <string name="import_osz_label">Import .osz / .osu</string>
+    <string name="import_audio_label">Audio + Auto-Chart</string>
+    <string name="youtube_level_label">YouTube Sync</string>
+    <string name="live_editor_label">Live Editor</string>
+    <string name="settings_label">Settings</string>
+    <string name="play_label">Play</string>
+    <string name="resume_label">Resume</string>
+    <string name="restart_label">Restart</string>
+    <string name="exit_to_songs_label">Exit</string>
+    <string name="paused_title">Paused</string>
+    <string name="buffering_status">Buffering stream…</string>
+    <string name="results_title">Session Summary</string>
+    <string name="retry_label">Play Again</string>
+    <string name="back_to_songs_label">Song Select</string>
+</resources>
