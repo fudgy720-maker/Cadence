@@ -52,10 +52,16 @@ object LaneLayout {
         totalWidth: Float,
         keyCount: Int,
         scratchPosition: ScratchPosition,
+        density: Float = 1f,
     ): List<LaneGeometry> {
-        // Center lanes comfortably between left/right landscape HUD wings
-        val availableWidth = (totalWidth * 0.54f).coerceAtLeast(220f)
-        val idealWidthPerKey = (availableWidth / keyCount).coerceIn(46f, 138f)
+        // Reserve room for the slim 124dp landscape HUD wings while maximizing playfield width for 2K–8K
+        val wingReserved = if (totalWidth > 580f * density) {
+            2f * (124f + 18f) * density
+        } else {
+            totalWidth * 0.24f
+        }
+        val availableWidth = (totalWidth - wingReserved).coerceAtLeast(220f * density)
+        val idealWidthPerKey = (availableWidth / keyCount).coerceIn(36f * density, 84f * density)
         val maxPlayfield = (idealWidthPerKey * keyCount).coerceAtMost(availableWidth)
         val leftPad = (totalWidth - maxPlayfield) * 0.5f
 
@@ -167,9 +173,10 @@ fun PlayfieldCanvas(
                     while (true) {
                         val event = awaitPointerEvent()
                         val lanes = LaneLayout.compute(
-                            size.width.toFloat(),
-                            currentEngine.keyCount,
-                            currentSettings.scratchPosition,
+                            totalWidth = size.width.toFloat(),
+                            keyCount = currentEngine.keyCount,
+                            scratchPosition = currentSettings.scratchPosition,
+                            density = density,
                         )
                         val tMs = currentTimeProvider()
 
@@ -220,7 +227,12 @@ fun PlayfieldCanvas(
         val visualNowMs = currentEngine.getVisualNowMs()
         val width = size.width
         val height = size.height
-        val lanes = LaneLayout.compute(width, currentEngine.keyCount, currentSettings.scratchPosition)
+        val lanes = LaneLayout.compute(
+            totalWidth = width,
+            keyCount = currentEngine.keyCount,
+            scratchPosition = currentSettings.scratchPosition,
+            density = density,
+        )
         if (lanes.isEmpty()) return@Canvas
 
         val fieldLeft = lanes.first().startX
@@ -237,11 +249,12 @@ fun PlayfieldCanvas(
         val currentScrollPos = scrollTable.positionAt(songTimeMs, constantSv)
 
         // 1. Soft translucent borderless playfield lane well
+        val wellPad = 6f * density
         drawRoundRect(
             color = Color(0xCC0D1017),
-            topLeft = Offset(fieldLeft - 10f, 0f),
-            size = Size(fieldWidth + 20f, height),
-            cornerRadius = CornerRadius(24f, 24f),
+            topLeft = Offset(fieldLeft - wellPad, 0f),
+            size = Size(fieldWidth + wellPad * 2f, height),
+            cornerRadius = CornerRadius(12f * density, 12f * density),
         )
 
         // 2. Subtle alternating tonal lanes + press glow (zero crisp borders!)
@@ -305,32 +318,34 @@ fun PlayfieldCanvas(
             cornerRadius = CornerRadius(99f, 99f),
         )
 
-        // 4. Soft pill receptor pads
+        // 4. Soft pill receptor pads (density-scaled for crisp visibility up to 8K)
         for ((i, lane) in lanes.withIndex()) {
             val pressed = currentEngine.lanePressed[i]
-            val padH = (lane.width * 0.34f).coerceIn(22f, 44f)
-            val padW = lane.width * 0.80f
+            val padH = (lane.width * 0.46f).coerceIn(22f * density, 40f * density)
+            val padW = lane.width * 0.88f
             val padX = lane.startX + (lane.width - padW) * 0.5f
             val padY = receptorY - padH * 0.5f
+            val padRadius = if (currentSettings.noteShape == NoteShape.CIRCLES) padH else 8f * density
             val col = if (pressed) lane.color else Color(0x36FFFFFF)
             drawRoundRect(
-                color = col.copy(alpha = if (pressed) 0.85f else 0.22f),
+                color = col.copy(alpha = if (pressed) 0.88f else 0.26f),
                 topLeft = Offset(padX, padY),
                 size = Size(padW, padH),
-                cornerRadius = CornerRadius(if (currentSettings.noteShape == NoteShape.CIRCLES) padH else 14f, if (currentSettings.noteShape == NoteShape.CIRCLES) padH else 14f),
+                cornerRadius = CornerRadius(padRadius, padRadius),
             )
             if (pressed) {
+                val glowPad = 3f * density
                 drawRoundRect(
                     color = lane.color.copy(alpha = 0.28f),
-                    topLeft = Offset(padX - 6f, padY - 6f),
-                    size = Size(padW + 12f, padH + 12f),
-                    cornerRadius = CornerRadius(20f, 20f),
+                    topLeft = Offset(padX - glowPad, padY - glowPad),
+                    size = Size(padW + glowPad * 2f, padH + glowPad * 2f),
+                    cornerRadius = CornerRadius(padRadius + glowPad, padRadius + glowPad),
                 )
             }
         }
 
         // 5. Render visible notes using scroll table position y(t)
-        val noteH = (lanes.first().width * 0.32f).coerceIn(22f, 42f)
+        val noteH = (lanes.first().width * 0.44f).coerceIn(20f * density, 38f * density)
         val lookBehindPx = height * 0.25f
         val lookAheadPx = height * 1.15f
         val fadeHidden = currentSettings.fadeInHidden
@@ -371,10 +386,10 @@ fun PlayfieldCanvas(
 
             // Draw Long Note glowing body first
             if (rn.note.isLongNote) {
-                val bodyW = lane.width * 0.50f
+                val bodyW = lane.width * 0.54f
                 val bodyX = lane.startX + (lane.width - bodyW) * 0.5f
                 val topY = min(clampedHeadY, tailY)
-                val bodyH = abs(tailY - clampedHeadY).coerceAtLeast(4f)
+                val bodyH = abs(tailY - clampedHeadY).coerceAtLeast(3f * density)
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
@@ -389,11 +404,12 @@ fun PlayfieldCanvas(
                     cornerRadius = CornerRadius(bodyW * 0.5f, bodyW * 0.5f),
                 )
                 // Soft tail cap
+                val capExtra = 2f * density
                 drawRoundRect(
                     color = noteColor.copy(alpha = alpha * 0.95f),
-                    topLeft = Offset(bodyX - 2f, tailY - noteH * 0.28f),
-                    size = Size(bodyW + 4f, noteH * 0.56f),
-                    cornerRadius = CornerRadius(99f, 99f),
+                    topLeft = Offset(bodyX - capExtra, tailY - noteH * 0.29f),
+                    size = Size(bodyW + capExtra * 2f, noteH * 0.58f),
+                    cornerRadius = CornerRadius(99f * density, 99f * density),
                 )
             }
 
@@ -437,7 +453,7 @@ fun PlayfieldCanvas(
                 val py = receptorY + sin(angle) * r * 1.15f
                 drawCircle(
                     color = burst.color.copy(alpha = (1f - age) * 0.72f),
-                    radius = (6f * (1f - age)).coerceAtLeast(1.5f),
+                    radius = (3f * density * (1f - age)).coerceAtLeast(1f * density),
                     center = Offset(px, py),
                 )
             }
@@ -472,25 +488,26 @@ fun PlayfieldCanvas(
 
         // 8. Real-time Hit Error Bar (borderless floating ticks + rolling offset needle)
         if (currentSettings.showHitErrorBar) {
-            val barW = (fieldWidth * 0.72f).coerceIn(180f, 420f)
+            val barW = (fieldWidth * 0.72f).coerceIn(110f * density, 240f * density)
             val barX = fieldLeft + (fieldWidth - barW) * 0.5f
-            val barY = if (upscroll) receptorY + 54f else receptorY - 54f
+            val barY = if (upscroll) receptorY + 46f * density else receptorY - 46f * density
+            val barH = 5f * density
             val maxRangeMs = currentEngine.hitWindows.missMs.coerceAtLeast(100.0)
 
             // Subtle pill backing track
             drawRoundRect(
                 color = Color(0x55171B25),
-                topLeft = Offset(barX, barY - 6f),
-                size = Size(barW, 12f),
-                cornerRadius = CornerRadius(99f, 99f),
+                topLeft = Offset(barX, barY - barH * 0.5f),
+                size = Size(barW, barH),
+                cornerRadius = CornerRadius(99f * density, 99f * density),
             )
             // Center 0ms marker
             val midX = barX + barW * 0.5f
             drawLine(
                 color = Color(0xB0F1F5F9),
-                start = Offset(midX, barY - 11f),
-                end = Offset(midX, barY + 11f),
-                strokeWidth = 3f,
+                start = Offset(midX, barY - 6f * density),
+                end = Offset(midX, barY + 6f * density),
+                strokeWidth = 1.6f * density,
                 cap = StrokeCap.Round,
             )
 
@@ -502,9 +519,9 @@ fun PlayfieldCanvas(
                 val ageAlpha = ((idx + 1).toFloat() / max(1, recent.size)).coerceIn(0.25f, 1f)
                 drawLine(
                     color = entry.judgment.color.copy(alpha = ageAlpha * 0.9f),
-                    start = Offset(tx, barY - 8f),
-                    end = Offset(tx, barY + 8f),
-                    strokeWidth = 3.5f,
+                    start = Offset(tx, barY - 4.5f * density),
+                    end = Offset(tx, barY + 4.5f * density),
+                    strokeWidth = 2f * density,
                     cap = StrokeCap.Round,
                 )
             }
@@ -515,9 +532,9 @@ fun PlayfieldCanvas(
                 val avgFrac = ((avg / maxRangeMs).coerceIn(-1.0, 1.0)).toFloat()
                 val ax = midX + avgFrac * (barW * 0.48f)
                 val tri = Path().apply {
-                    moveTo(ax, barY - 10f)
-                    lineTo(ax - 7f, barY - 20f)
-                    lineTo(ax + 7f, barY - 20f)
+                    moveTo(ax, barY - 5f * density)
+                    lineTo(ax - 3.5f * density, barY - 10f * density)
+                    lineTo(ax + 3.5f * density, barY - 10f * density)
                     close()
                 }
                 drawPath(tri, color = MintGlow)
@@ -538,37 +555,37 @@ private fun DrawScope.drawNoteHead(
     val cx = lane.startX + lane.width * 0.5f
     when (shape) {
         NoteShape.BARS -> {
-            val w = lane.width * 0.84f
-            val h = noteH * 0.92f
+            val w = lane.width * 0.88f
+            val h = noteH
             drawRoundRect(
                 color = color,
                 topLeft = Offset(cx - w * 0.5f, centerY - h * 0.5f),
                 size = Size(w, h),
-                cornerRadius = CornerRadius(h * 0.42f, h * 0.42f),
+                cornerRadius = CornerRadius(h * 0.36f, h * 0.36f),
             )
             // Soft top specular highlight pill
             drawRoundRect(
-                color = Color.White.copy(alpha = color.alpha * 0.34f),
-                topLeft = Offset(cx - w * 0.34f, centerY - h * 0.32f),
+                color = Color.White.copy(alpha = color.alpha * 0.38f),
+                topLeft = Offset(cx - w * 0.34f, centerY - h * 0.34f),
                 size = Size(w * 0.68f, h * 0.24f),
                 cornerRadius = CornerRadius(99f, 99f),
             )
         }
         NoteShape.CIRCLES -> {
-            val r = (min(lane.width * 0.38f, noteH * 0.85f))
+            val r = min(lane.width * 0.44f, noteH * 0.72f)
             drawCircle(
                 color = color,
                 radius = r,
                 center = Offset(cx, centerY),
             )
             drawCircle(
-                color = Color.White.copy(alpha = color.alpha * 0.36f),
+                color = Color.White.copy(alpha = color.alpha * 0.38f),
                 radius = r * 0.42f,
                 center = Offset(cx - r * 0.14f, centerY - r * 0.16f),
             )
         }
         NoteShape.ARROWS -> {
-            val r = (min(lane.width * 0.38f, noteH * 0.9f))
+            val r = min(lane.width * 0.44f, noteH * 0.78f)
             val dir = when (colIndex % 4) {
                 0 -> 0f // left
                 1 -> 90f // down

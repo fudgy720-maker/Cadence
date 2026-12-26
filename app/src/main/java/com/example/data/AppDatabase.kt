@@ -14,8 +14,11 @@ import com.example.model.AudioSourceType
 import com.example.model.Beatmap
 import com.example.model.HighScoreRecord
 import com.example.parser.OsuParser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import java.util.concurrent.ConcurrentHashMap
 
 @Entity(tableName = "high_scores")
 data class HighScoreEntity(
@@ -107,9 +110,22 @@ class LocalScoreRepository(
         }
     }
 
+    private val chartCache = ConcurrentHashMap<String, Pair<Int, Beatmap>>()
+
     val customCharts: Flow<List<Beatmap>> = savedChartDao.observeAll().map { list ->
-        list.mapNotNull { entity ->
-            OsuParser.importChartJson(entity.chartJson, entity.audioPath)?.copy(
+        val aliveIds = HashSet<String>(list.size)
+        val parsed = list.mapNotNull { entity ->
+            aliveIds.add(entity.id)
+            val hash = entity.chartJson.hashCode() * 31 + (entity.audioPath?.hashCode() ?: 0)
+            val cached = chartCache[entity.id]
+            val base = if (cached != null && cached.first == hash) {
+                cached.second
+            } else {
+                val decoded = OsuParser.importChartJson(entity.chartJson, entity.audioPath) ?: return@mapNotNull null
+                chartCache[entity.id] = hash to decoded
+                decoded
+            }
+            base.copy(
                 id = entity.id,
                 audioPath = entity.audioPath,
                 videoPath = entity.videoPath,
@@ -120,7 +136,9 @@ class LocalScoreRepository(
                 isCustomChart = true,
             )
         }
-    }
+        chartCache.keys.retainAll(aliveIds)
+        parsed
+    }.flowOn(Dispatchers.Default)
 
     suspend fun saveHighScoreIfBetter(record: HighScoreRecord): Boolean {
         val existing = highScoreDao.getById(record.beatmapId)

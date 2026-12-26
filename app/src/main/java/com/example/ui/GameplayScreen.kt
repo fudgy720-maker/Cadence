@@ -147,6 +147,7 @@ fun GameplayScreen(
     var latestOffsetMs by remember { mutableStateOf(settings.audioOffsetMs) }
     var currentSongMs by remember { mutableDoubleStateOf(0.0) }
     var finishedDispatched by remember { mutableStateOf(false) }
+    var playbackArmed by remember(beatmap.id, recordingMode) { mutableStateOf(false) }
 
     LaunchedEffect(settings.audioOffsetMs) { latestOffsetMs = settings.audioOffsetMs }
 
@@ -171,7 +172,10 @@ fun GameplayScreen(
             ytController.onStateChanged = { state ->
                 if (ytIsMasterClock) {
                     buffering = state == YouTubeController.PlayerState.BUFFERING
-                    if (state == YouTubeController.PlayerState.ENDED && !finishedDispatched) {
+                    if (state == YouTubeController.PlayerState.PLAYING) {
+                        playbackArmed = true
+                    }
+                    if (state == YouTubeController.PlayerState.ENDED && playbackArmed && getMasterTimeMs() > 2500.0 && !finishedDispatched) {
                         finishedDispatched = true
                         if (recordingMode) onFinishRecording(engine.finalizeRecordedNotes())
                         else onFinish(engine.buildResult())
@@ -205,6 +209,7 @@ fun GameplayScreen(
         }
         if (!ytIsMasterClock) {
             audioEngine.playFrom(0.0, rate = settings.playbackRate)
+            playbackArmed = true
         }
     }
 
@@ -223,9 +228,14 @@ fun GameplayScreen(
         }
     }
 
-    LaunchedEffect(engine, paused, buffering, ytErrorMsg) {
+    LaunchedEffect(engine, paused, buffering, ytErrorMsg, playbackArmed) {
         while (!paused && !buffering && ytErrorMsg == null && !finishedDispatched) {
             withFrameNanos {
+                if (!playbackArmed) {
+                    currentSongMs = 0.0
+                    frameTick++
+                    return@withFrameNanos
+                }
                 val songMs = getMasterTimeMs()
                 currentSongMs = songMs
                 val visualMs = SystemClock.elapsedRealtimeNanos() / 1_000_000.0
@@ -233,7 +243,8 @@ fun GameplayScreen(
                 hud = snap
                 frameTick++
 
-                if (snap.finished || (snap.failed && !engine.isNoFail)) {
+                val canFinishNow = recordingMode || songMs >= 1500.0
+                if (canFinishNow && (snap.finished || (snap.failed && !engine.isNoFail))) {
                     finishedDispatched = true
                     audioEngine.stop()
                     if (hasYouTubeVideo) ytController.pause()
@@ -289,7 +300,7 @@ fun GameplayScreen(
         PlayfieldCanvas(
             engine = engine,
             settings = settings,
-            songTimeMsProvider = { if (paused || buffering) currentSongMs else getMasterTimeMs() },
+            songTimeMsProvider = { if (!playbackArmed || paused || buffering) currentSongMs else getMasterTimeMs() },
             frameTick = frameTick,
             modifier = Modifier.fillMaxSize(),
         )
@@ -317,9 +328,9 @@ fun GameplayScreen(
                 .align(Alignment.CenterStart)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 20.dp, top = 18.dp, bottom = 18.dp)
+                .padding(start = 14.dp, top = 16.dp, bottom = 16.dp)
                 .fillMaxHeight()
-                .width(156.dp),
+                .width(124.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -430,9 +441,9 @@ fun GameplayScreen(
                 .align(Alignment.CenterEnd)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = 20.dp, top = 16.dp, bottom = 18.dp)
+                .padding(end = 14.dp, top = 14.dp, bottom = 16.dp)
                 .fillMaxHeight()
-                .width(156.dp),
+                .width(124.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {

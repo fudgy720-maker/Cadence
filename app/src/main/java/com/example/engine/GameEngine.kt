@@ -244,12 +244,13 @@ class GameEngine(
         // Prune expired burst particles
         recentBursts.removeAll { visualClockMs - it.spawnedAtMs > 280.0 }
 
-        // Check completion
+        // Check completion (guard against unstarted clocks or 0ms durations)
         val lastNoteEnd = runtimeNotes.maxOfOrNull { it.note.endTimeMs } ?: 0.0
+        val effectiveDurationMs = maxOf(beatmap.durationMs.toDouble(), lastNoteEnd + 1500.0)
         val allJudged = laneQueues.all { it.isEmpty() } && heldLongNotes.all { it == null }
-        if (allJudged && songTimeMs >= lastNoteEnd + 800.0) {
+        if (runtimeNotes.isNotEmpty() && allJudged && songTimeMs >= lastNoteEnd + 800.0) {
             finished = true
-        } else if (songTimeMs >= beatmap.durationMs + 500.0) {
+        } else if (effectiveDurationMs > 2000.0 && songTimeMs >= effectiveDurationMs + 500.0) {
             finished = true
         }
 

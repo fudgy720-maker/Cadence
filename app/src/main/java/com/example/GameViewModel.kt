@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.AudioEngine
+import com.example.audio.EmbeddedCoverExtractor
 import com.example.audio.VideoAudioExtractor
 import com.example.autochart.AutoCharter
 import android.content.Intent
@@ -32,6 +33,7 @@ import com.example.parser.FnfParser
 import com.example.parser.OsuParser
 import com.example.ui.DownloaderUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -111,6 +113,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _folderState = MutableStateFlow(FolderBrowserState())
     private val _downloaderState = MutableStateFlow(DownloaderUiState())
     private val _gameplayInstanceId = MutableStateFlow(0)
+    private var previewJob: Job? = null
 
     val settingsFlow: StateFlow<GameSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, GameSettings())
@@ -426,13 +429,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startPreview(beatmap: Beatmap) {
+        previewJob?.cancel()
         if (_screen.value !is Screen.SongSelect) return
-        if (beatmap.audioSourceType == AudioSourceType.YOUTUBE) {
+        if (beatmap.audioSourceType == AudioSourceType.YOUTUBE && beatmap.audioPath.isNullOrBlank()) {
             audioEngine.stop()
             _isPreviewPlaying.value = false
             return
         }
-        viewModelScope.launch {
+        previewJob = viewModelScope.launch {
             val loaded = ensureAudioLoaded(beatmap)
             if (loaded && _screen.value is Screen.SongSelect && _selectedId.value == beatmap.id) {
                 audioEngine.playFrom(
@@ -447,6 +451,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopPreview() {
+        previewJob?.cancel()
+        previewJob = null
         audioEngine.stop()
         _isPreviewPlaying.value = false
     }
@@ -454,13 +460,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun playBeatmap(beatmap: Beatmap, recordingMode: Boolean = false, snapDivisor: Int = 4) {
         stopPreview()
         viewModelScope.launch {
-            if (beatmap.audioSourceType != AudioSourceType.YOUTUBE) {
+            val needsLocalAudio = beatmap.audioSourceType != AudioSourceType.YOUTUBE || !beatmap.audioPath.isNullOrBlank()
+            if (needsLocalAudio) {
                 _isLoading.value = true
                 _loadingMessage.value = "Preparing audio engine…"
                 val ok = ensureAudioLoaded(beatmap)
                 _isLoading.value = false
                 if (!ok) {
-                    _statusBanner.value = "Audio file could not be decoded for this chart."
+                    _statusBanner.value = "Audio file could not be loaded for this chart."
                     return@launch
                 }
             }
@@ -626,11 +633,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _isLoading.value = true
             _loadingMessage.value = "Analyzing audio spectrum & generating ${keyCount}K ${diff.label}…"
             try {
-                val decoded = audioEngine.loadLocalAudio(pending.filePath)
+                val decoded = audioEngine.decodeForAutoChart(pending.filePath)
                 if (decoded == null || decoded.samples.isEmpty()) {
                     _statusBanner.value = "Unsupported audio format. Try MP3, WAV, OGG, or M4A."
                     return@launch
                 }
+                val coverDir = File(getApplication<Application>().filesDir, "embedded_covers")
+                val coverPath = EmbeddedCoverExtractor.extractToFile(pending.filePath, coverDir)
                 val title = pending.displayName.substringBeforeLast('.')
                 val generated = withContext(Dispatchers.Default) {
                     AutoCharter.generateFromPcm(
@@ -641,7 +650,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         audioPath = pending.filePath,
                         keyCount = keyCount,
                         difficulty = diff,
-                    )
+                    ).copy(backgroundImagePath = coverPath)
                 }
                 scoreRepo.saveCustomChart(generated)
                 _selectedId.value = generated.id
@@ -716,11 +725,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _isLoading.value = true
                 _loadingMessage.value = "Running real spectral Auto-Chart over YouTube BGA…"
                 try {
-                    val decoded = audioEngine.loadLocalAudio(paired.filePath)
+                    val decoded = audioEngine.decodeForAutoChart(paired.filePath)
                     if (decoded == null || decoded.samples.isEmpty()) {
                         _statusBanner.value = "Could not decode paired audio. Try MP3, WAV, OGG, or M4A."
                         return@launch
                     }
+                    val coverDir = File(getApplication<Application>().filesDir, "embedded_covers")
+                    val coverPath = EmbeddedCoverExtractor.extractToFile(paired.filePath, coverDir)
                     val generated = withContext(Dispatchers.Default) {
                         AutoCharter.generateFromPcm(
                             samples = decoded.samples,
@@ -734,6 +745,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             id = "yt_pcm_${videoId}_${keyCount}k_${diff.name.lowercase()}",
                             youtubeVideoId = videoId,
                             audioSourceType = AudioSourceType.YOUTUBE,
+                            backgroundImagePath = coverPath,
                         )
                     }
                     scoreRepo.saveCustomChart(generated)
@@ -775,9 +787,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     _statusBanner.value = "Could not extract audio from this file."
                     return@launch
                 }
+                val existingBg = pending.beatmap.backgroundImagePath?.takeIf { File(it).exists() }
+                val coverPath = existingBg ?: EmbeddedCoverExtractor.extractToFile(
+                    audioPath = resolved.filePath,
+                    outputDir = File(getApplication<Application>().filesDir, "embedded_covers"),
+                )
                 val updated = pending.beatmap.copy(
                     audioPath = resolved.filePath,
                     audioSourceType = AudioSourceType.LOCAL_FILE,
+                    backgroundImagePath = coverPath,
                 )
                 scoreRepo.saveCustomChart(updated)
                 _selectedId.value = updated.id
@@ -908,7 +926,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun ensureAudioLoaded(beatmap: Beatmap): Boolean {
         return when {
             !beatmap.audioPath.isNullOrBlank() -> {
-                audioEngine.loadLocalAudio(beatmap.audioPath) != null
+                audioEngine.loadLocalAudio(beatmap.audioPath)
             }
             beatmap.audioSourceType == AudioSourceType.YOUTUBE -> true
             beatmap.audioSourceType == AudioSourceType.SYNTH_DEMO -> {

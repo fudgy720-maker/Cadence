@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,23 +134,25 @@ class MainActivity : ComponentActivity() {
                         is Screen.Gameplay -> {
                             val active = state.activeBeatmap
                             if (active != null) {
-                                GameplayScreen(
-                                    beatmap = active,
-                                    settings = state.settings,
-                                    audioEngine = viewModel.audioEngine,
-                                    recordingMode = screen.recordingMode,
-                                    snapDivisor = screen.snapDivisor,
-                                    onEngineReady = { eng, timeProvider ->
-                                        activeEngine = eng
-                                        activeTimeMsProvider = timeProvider
-                                    },
-                                    onYouTubeDurationSynced = viewModel::syncYouTubeDuration,
-                                    onOffsetAdjust = viewModel::updateAudioOffset,
-                                    onFinish = viewModel::finishGameplay,
-                                    onFinishRecording = viewModel::finishRecording,
-                                    onRestart = viewModel::restartGameplay,
-                                    onExit = viewModel::backToSongSelect,
-                                )
+                                key(state.gameplayInstanceId) {
+                                    GameplayScreen(
+                                        beatmap = active,
+                                        settings = state.settings,
+                                        audioEngine = viewModel.audioEngine,
+                                        recordingMode = screen.recordingMode,
+                                        snapDivisor = screen.snapDivisor,
+                                        onEngineReady = { eng, timeProvider ->
+                                            activeEngine = eng
+                                            activeTimeMsProvider = timeProvider
+                                        },
+                                        onYouTubeDurationSynced = viewModel::syncYouTubeDuration,
+                                        onOffsetAdjust = viewModel::updateAudioOffset,
+                                        onFinish = viewModel::finishGameplay,
+                                        onFinishRecording = viewModel::finishRecording,
+                                        onRestart = viewModel::restartGameplay,
+                                        onExit = viewModel::backToSongSelect,
+                                    )
+                                }
                             }
                         }
 
