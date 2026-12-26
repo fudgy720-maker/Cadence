@@ -367,6 +367,7 @@ data class GameSettings(
     val showLaneLabels: Boolean = true,
     val activeMods: Set<GameMod> = emptySet(),
     val keybinds: Map<Int, List<Int>> = defaultKeybinds(),
+    val linkedFolderUri: String? = null,
 ) {
     val playbackRate: Float
         get() = when {

@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -214,7 +214,7 @@ fun ResultsScreen(
                 ) {
                     SpatialPillButton(
                         text = "Song Select",
-                        icon = Icons.Rounded.ArrowBack,
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         onClick = onBackToSongs,
                         containerColor = SlateHigher,
                         contentColor = TextPrimary,

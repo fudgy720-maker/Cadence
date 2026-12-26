@@ -85,4 +85,60 @@ class ExampleRobolectricTest {
     assertEquals(0, oppMap.notes[0].column)
     assertEquals(1, oppMap.notes[1].column)
   }
+
+  @Test
+  fun beatmapMirrorClientParsesManiaSetsAndFiltersNsfwAndNonMania() {
+    val sampleJson = """
+        [
+          {
+            "id": 123456,
+            "title": "Galaxy Collapse",
+            "artist": "Kurokotei",
+            "creator": "DoKo",
+            "bpm": 270.0,
+            "status": "loved",
+            "nsfw": false,
+            "video": false,
+            "play_count": 500000,
+            "covers": { "card": "https://assets.ppy.sh/beatmaps/123456/covers/card.jpg" },
+            "beatmaps": [
+              { "version": "Standard", "mode": "osu", "mode_int": 0, "cs": 4, "difficulty_rating": 9.1, "total_length": 400 },
+              { "version": "4K Hard", "mode": "mania", "mode_int": 3, "cs": 4, "difficulty_rating": 4.2, "total_length": 400 },
+              { "version": "7K Zenith", "mode": "mania", "mode_int": 3, "cs": 7, "difficulty_rating": 6.8, "total_length": 400 }
+            ]
+          },
+          {
+            "id": 999999,
+            "title": "Filtered Out",
+            "artist": "X",
+            "creator": "Y",
+            "nsfw": true,
+            "beatmaps": [
+              { "version": "4K", "mode": "mania", "mode_int": 3, "cs": 4, "difficulty_rating": 3.0, "total_length": 120 }
+            ]
+          },
+          {
+            "id": 222222,
+            "title": "Standard Only",
+            "artist": "Z",
+            "creator": "W",
+            "nsfw": false,
+            "beatmaps": [
+              { "version": "Insane", "mode": "osu", "mode_int": 0, "cs": 4, "difficulty_rating": 5.0, "total_length": 180 }
+            ]
+          }
+        ]
+    """.trimIndent()
+
+    val parsed = com.example.network.BeatmapMirrorClient.parseSearchJson(sampleJson, "Nerinyan")
+    assertEquals(1, parsed.size)
+    val set = parsed[0]
+    assertEquals(123456L, set.id)
+    assertEquals("Galaxy Collapse", set.title)
+    assertEquals("loved", set.status)
+    assertEquals(listOf(4, 7), set.keyCounts)
+    assertEquals(4.2, set.minStars, 0.01)
+    assertEquals(6.8, set.maxStars, 0.01)
+    assertEquals("Nerinyan", set.mirrorName)
+  }
 }

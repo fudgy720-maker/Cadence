@@ -157,7 +157,9 @@ fun AutoChartDialog(
 @Composable
 fun YouTubeDialog(
     pairedAudioName: String?,
+    hasLinkedFolder: Boolean = false,
     onPickPairedAudio: () -> Unit,
+    onPickPairedFromFolder: () -> Unit = {},
     onClearPairedAudio: () -> Unit,
     onConfirm: (
         videoId: String,
@@ -346,6 +348,16 @@ fun YouTubeDialog(
                                     Icon(Icons.Rounded.Close, contentDescription = "Remove audio", tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 }
                             }
+                        }
+                        if (hasLinkedFolder && pairedAudioName == null) {
+                            SpatialPillButton(
+                                text = "Browse Linked Folder",
+                                onClick = onPickPairedFromFolder,
+                                containerColor = SlateHigher,
+                                contentColor = MintGlow,
+                                elevation = 0.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
 
@@ -552,7 +564,9 @@ fun EditorDialog(
 fun AttachAudioDialog(
     chartTitle: String,
     chartFormatLabel: String,
+    hasLinkedFolder: Boolean = false,
     onAttachAudio: () -> Unit,
+    onPickFromFolder: () -> Unit = {},
     onSwitchToArrows: () -> Unit,
     isArrowsActive: Boolean,
     onSkip: () -> Unit,
@@ -602,6 +616,15 @@ fun AttachAudioDialog(
                     modifier = Modifier.fillMaxWidth(),
                     testTag = "attach_chart_audio_button",
                 )
+                if (hasLinkedFolder) {
+                    SpatialPillButton(
+                        text = "Pick From Linked Folder",
+                        onClick = onPickFromFolder,
+                        containerColor = SlateHigher,
+                        contentColor = MintGlow,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 SpatialPillButton(
                     text = "Save Without Audio",
                     onClick = onSkip,

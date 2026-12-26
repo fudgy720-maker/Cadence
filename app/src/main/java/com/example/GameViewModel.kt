@@ -8,9 +8,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.AudioEngine
 import com.example.audio.VideoAudioExtractor
 import com.example.autochart.AutoCharter
+import android.content.Intent
 import com.example.data.AppDatabase
+import com.example.data.FolderMediaItem
+import com.example.data.LocalFolderScanner
 import com.example.data.LocalScoreRepository
 import com.example.data.SettingsRepository
+import com.example.ui.FolderPickTarget
 import com.example.model.AudioSourceType
 import com.example.model.AutoChartDifficulty
 import com.example.model.Beatmap
@@ -20,8 +24,13 @@ import com.example.model.HighScoreRecord
 import com.example.model.Note
 import com.example.model.NoteShape
 import com.example.model.Screen
+import com.example.network.BeatmapMirrorClient
+import com.example.network.MirrorBeatmapSet
+import com.example.network.MirrorSearchResult
+import com.example.network.MirrorStatusFilter
 import com.example.parser.FnfParser
 import com.example.parser.OsuParser
+import com.example.ui.DownloaderUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +50,14 @@ data class PendingAudioImport(
 data class PendingChartAudio(
     val beatmap: Beatmap,
     val formatLabel: String,
+)
+
+data class FolderBrowserState(
+    val visible: Boolean = false,
+    val isScanning: Boolean = false,
+    val targetMode: FolderPickTarget = FolderPickTarget.AUTO_CHART,
+    val folderLabel: String? = null,
+    val items: List<FolderMediaItem> = emptyList(),
 )
 
 data class AppUiState(
@@ -63,6 +80,8 @@ data class AppUiState(
     val pendingAudioImport: PendingAudioImport? = null,
     val pairedYouTubeAudio: PendingAudioImport? = null,
     val pendingChartAudio: PendingChartAudio? = null,
+    val folderState: FolderBrowserState = FolderBrowserState(),
+    val downloaderState: DownloaderUiState = DownloaderUiState(),
     val gameplayInstanceId: Int = 0,
 )
 
@@ -89,6 +108,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingAudioImport = MutableStateFlow<PendingAudioImport?>(null)
     private val _pairedYouTubeAudio = MutableStateFlow<PendingAudioImport?>(null)
     private val _pendingChartAudio = MutableStateFlow<PendingChartAudio?>(null)
+    private val _folderState = MutableStateFlow(FolderBrowserState())
+    private val _downloaderState = MutableStateFlow(DownloaderUiState())
     private val _gameplayInstanceId = MutableStateFlow(0)
 
     val settingsFlow: StateFlow<GameSettings> = settingsRepo.settingsFlow
@@ -117,6 +138,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _pairedYouTubeAudio,
             _gameplayInstanceId,
             _pendingChartAudio,
+            _folderState,
+            _downloaderState,
         )
     ) { arr ->
         @Suppress("UNCHECKED_CAST")
@@ -141,6 +164,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val pairedYtAudio = arr[16] as PendingAudioImport?
         val gameInstance = arr[17] as Int
         val pendingChartAudio = arr[18] as PendingChartAudio?
+        val folderState = arr[19] as FolderBrowserState
+        val downloaderState = arr[20] as DownloaderUiState
 
         val q = search.trim().lowercase()
         val filtered = allMaps.filter { m ->
@@ -174,6 +199,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             pendingAudioImport = pendingAudio,
             pairedYouTubeAudio = pairedYtAudio,
             pendingChartAudio = pendingChartAudio,
+            folderState = folderState,
+            downloaderState = downloaderState,
             gameplayInstanceId = gameInstance,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppUiState())
@@ -195,6 +222,190 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun switchToArrowNotes() {
         updateSettings(settingsFlow.value.copy(noteShape = NoteShape.ARROWS))
         _statusBanner.value = "Switched to Arrow notes (FNF style)."
+    }
+
+    fun openFolderModal(targetMode: FolderPickTarget = FolderPickTarget.AUTO_CHART) {
+        val savedUriStr = settingsFlow.value.linkedFolderUri
+        if (savedUriStr.isNullOrBlank()) {
+            _folderState.value = FolderBrowserState(visible = true, targetMode = targetMode, folderLabel = null, items = emptyList())
+        } else {
+            val treeUri = runCatching { Uri.parse(savedUriStr) }.getOrNull()
+            if (treeUri == null) {
+                _folderState.value = FolderBrowserState(visible = true, targetMode = targetMode)
+                return
+            }
+            _folderState.value = _folderState.value.copy(
+                visible = true,
+                targetMode = targetMode,
+                folderLabel = LocalFolderScanner.formatFolderLabel(treeUri),
+            )
+            scanFolderUri(treeUri)
+        }
+    }
+
+    fun dismissFolderModal() {
+        _folderState.value = _folderState.value.copy(visible = false)
+    }
+
+    fun onFolderPicked(uri: Uri) {
+        val app = getApplication<Application>()
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        updateSettings(settingsFlow.value.copy(linkedFolderUri = uri.toString()))
+        _folderState.value = _folderState.value.copy(
+            visible = true,
+            folderLabel = LocalFolderScanner.formatFolderLabel(uri),
+        )
+        scanFolderUri(uri)
+    }
+
+    fun refreshLinkedFolder() {
+        val savedUriStr = settingsFlow.value.linkedFolderUri ?: return
+        val uri = runCatching { Uri.parse(savedUriStr) }.getOrNull() ?: return
+        scanFolderUri(uri)
+    }
+
+    fun unlinkFolder() {
+        val savedUriStr = settingsFlow.value.linkedFolderUri
+        if (!savedUriStr.isNullOrBlank()) {
+            runCatching {
+                val uri = Uri.parse(savedUriStr)
+                getApplication<Application>().contentResolver.releasePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        updateSettings(settingsFlow.value.copy(linkedFolderUri = null))
+        _folderState.value = _folderState.value.copy(folderLabel = null, items = emptyList(), isScanning = false)
+        _statusBanner.value = "Unlinked music folder."
+    }
+
+    private fun scanFolderUri(treeUri: Uri) {
+        viewModelScope.launch {
+            _folderState.value = _folderState.value.copy(isScanning = true)
+            val scanned = withContext(Dispatchers.IO) {
+                LocalFolderScanner.scanFolder(getApplication(), treeUri)
+            }
+            _folderState.value = _folderState.value.copy(isScanning = false, items = scanned)
+        }
+    }
+
+    fun onFolderItemSelected(item: FolderMediaItem) {
+        val mode = _folderState.value.targetMode
+        dismissFolderModal()
+        when {
+            item.isChart -> handleOszOrOsuImport(item.uri)
+            mode == FolderPickTarget.ATTACH_TO_CHART -> attachAudioToPendingChart(item.uri)
+            mode == FolderPickTarget.PAIR_YOUTUBE -> handlePairedYouTubeAudioImport(item.uri)
+            else -> handleAudioImport(item.uri)
+        }
+    }
+
+    fun openDownloaderModal() {
+        val current = _downloaderState.value
+        _downloaderState.value = current.copy(visible = true)
+        if (current.results.isEmpty() && !current.isSearching) {
+            searchBeatmapMirrors()
+        }
+    }
+
+    fun dismissDownloaderModal() {
+        _downloaderState.value = _downloaderState.value.copy(visible = false)
+    }
+
+    fun onDownloaderQueryChange(q: String) {
+        _downloaderState.value = _downloaderState.value.copy(query = q)
+    }
+
+    fun onDownloaderStatusChange(status: MirrorStatusFilter) {
+        _downloaderState.value = _downloaderState.value.copy(statusFilter = status)
+        searchBeatmapMirrors()
+    }
+
+    fun onDownloaderKeyChange(keyCount: Int?) {
+        _downloaderState.value = _downloaderState.value.copy(keyFilter = keyCount)
+        searchBeatmapMirrors()
+    }
+
+    fun searchBeatmapMirrors() {
+        val snapshot = _downloaderState.value
+        viewModelScope.launch {
+            _downloaderState.value = _downloaderState.value.copy(isSearching = true, errorMessage = null)
+            when (val res = BeatmapMirrorClient.searchMania(snapshot.query, snapshot.statusFilter, snapshot.keyFilter)) {
+                is MirrorSearchResult.Success -> {
+                    _downloaderState.value = _downloaderState.value.copy(
+                        isSearching = false,
+                        results = res.sets,
+                        mirrorName = res.mirrorName,
+                        errorMessage = null,
+                    )
+                }
+                is MirrorSearchResult.Error -> {
+                    _downloaderState.value = _downloaderState.value.copy(
+                        isSearching = false,
+                        errorMessage = res.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadBeatmapSet(set: MirrorBeatmapSet) {
+        if (_downloaderState.value.downloadingProgress.containsKey(set.id)) return
+        viewModelScope.launch {
+            _downloaderState.value = _downloaderState.value.copy(
+                downloadingProgress = _downloaderState.value.downloadingProgress + (set.id to 0f),
+            )
+            val app = getApplication<Application>()
+            val tempDir = File(app.cacheDir, "osz_downloads").apply { mkdirs() }
+            val oszFile = File(tempDir, "${set.id}.osz")
+            val ok = BeatmapMirrorClient.downloadOsz(set.id, oszFile) { progress ->
+                val cur = _downloaderState.value
+                _downloaderState.value = cur.copy(
+                    downloadingProgress = cur.downloadingProgress + (set.id to progress),
+                )
+            }
+            if (!ok) {
+                val cur = _downloaderState.value
+                _downloaderState.value = cur.copy(
+                    downloadingProgress = cur.downloadingProgress - set.id,
+                )
+                _statusBanner.value = "Failed to download \"${set.title}\" from mirrors."
+                return@launch
+            }
+
+            try {
+                val extractDir = File(app.filesDir, "osz_${set.id}_${System.currentTimeMillis()}")
+                val parsed = withContext(Dispatchers.IO) {
+                    oszFile.inputStream().use { OsuParser.parseOsz(it, extractDir) }
+                }
+                oszFile.delete()
+                if (parsed.beatmaps.isEmpty()) {
+                    extractDir.deleteRecursively()
+                    _statusBanner.value = "No playable osu!mania charts found in \"${set.title}\"."
+                    val cur = _downloaderState.value
+                    _downloaderState.value = cur.copy(downloadingProgress = cur.downloadingProgress - set.id)
+                    return@launch
+                }
+                for (map in parsed.beatmaps) {
+                    scoreRepo.saveCustomChart(map)
+                }
+                parsed.beatmaps.firstOrNull()?.let { _selectedId.value = it.id }
+                val cur = _downloaderState.value
+                _downloaderState.value = cur.copy(
+                    downloadingProgress = cur.downloadingProgress - set.id,
+                    installedSetIds = cur.installedSetIds + set.id,
+                )
+                _statusBanner.value = "Installed \"${set.title}\" (${parsed.beatmaps.size} chart${if (parsed.beatmaps.size > 1) "s" else ""})!"
+            } catch (_: Exception) {
+                oszFile.delete()
+                val cur = _downloaderState.value
+                _downloaderState.value = cur.copy(downloadingProgress = cur.downloadingProgress - set.id)
+                _statusBanner.value = "Could not unpack \"${set.title}\"."
+            }
+        }
     }
 
     fun updateSettings(newSettings: GameSettings) {
@@ -373,7 +584,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (standaloneMissingAudio != null) {
-                    _pendingChartAudio.value = PendingChartAudio(standaloneMissingAudio!!, ".osu")
+                    _pendingChartAudio.value = PendingChartAudio(standaloneMissingAudio, ".osu")
                 }
                 _statusBanner.value = if (importedCount > 0) {
                     "Imported $importedCount chart${if (importedCount > 1) "s" else ""} from $displayName"

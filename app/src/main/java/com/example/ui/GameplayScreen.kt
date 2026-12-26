@@ -268,7 +268,7 @@ fun GameplayScreen(
             hasLocalVideo -> AndroidView(
                 factory = { ctx ->
                     VideoView(ctx).apply {
-                        setVideoURI(Uri.fromFile(File(beatmap.videoPath!!)))
+                        setVideoURI(Uri.fromFile(File(beatmap.videoPath)))
                         setOnPreparedListener { mp -> mp.isLooping = false; mp.setVolume(0f, 0f); start() }
                         videoViewRef = this
                     }

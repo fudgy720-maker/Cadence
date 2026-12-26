@@ -1,6 +1,6 @@
 {
   "name": "Cadence",
-  "description": "High-precision vertical scrolling rhythm game with 2K–8K modes, .osz/.osu beatmap import, spectral auto-charting, live editor, and YouTube sync.",
+  "description": "Landscape vertical scrolling rhythm game with 2K–8K modes, built-in osu!mania catalog downloader (including Pending and Graveyard), .osz/.osu and FNF .json import, local video-to-audio extraction, spectral auto-charting, linked music folder browser, live editor, and YouTube sync.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

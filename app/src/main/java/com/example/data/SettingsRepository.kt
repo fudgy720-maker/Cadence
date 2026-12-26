@@ -42,6 +42,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_LANE_LABELS = booleanPreferencesKey("show_lane_labels")
         val ACTIVE_MODS = stringPreferencesKey("active_mods")
         val KEYBINDS_JSON = stringPreferencesKey("keybinds_json")
+        val LINKED_FOLDER_URI = stringPreferencesKey("linked_folder_uri")
     }
 
     val settingsFlow: Flow<GameSettings> = context.cadenceDataStore.data.map { p ->
@@ -70,6 +71,7 @@ class SettingsRepository(private val context: Context) {
             showLaneLabels = p[Keys.SHOW_LANE_LABELS] ?: true,
             activeMods = mods,
             keybinds = decodeKeybinds(p[Keys.KEYBINDS_JSON]),
+            linkedFolderUri = p[Keys.LINKED_FOLDER_URI]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -93,6 +95,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.SHOW_LANE_LABELS] = settings.showLaneLabels
             p[Keys.ACTIVE_MODS] = settings.activeMods.joinToString(",") { it.name }
             p[Keys.KEYBINDS_JSON] = encodeKeybinds(settings.keybinds)
+            p[Keys.LINKED_FOLDER_URI] = settings.linkedFolderUri.orEmpty()
         }
     }
 

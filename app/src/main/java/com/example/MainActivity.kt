@@ -35,7 +35,10 @@ import com.example.model.NoteShape
 import com.example.model.Screen
 import com.example.ui.AttachAudioDialog
 import com.example.ui.AutoChartDialog
+import com.example.ui.BeatmapDownloaderDialog
 import com.example.ui.EditorDialog
+import com.example.ui.FolderLibraryDialog
+import com.example.ui.FolderPickTarget
 import com.example.ui.GameplayScreen
 import com.example.ui.ResultsScreen
 import com.example.ui.SettingsSheet
@@ -88,6 +91,10 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri -> uri?.let { viewModel.attachAudioToPendingChart(it) } }
 
+                val folderTreePicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocumentTree()
+                ) { uri -> uri?.let { viewModel.onFolderPicked(it) } }
+
                 // Auto-dismiss transient toast pills smoothly
                 LaunchedEffect(state.statusBanner) {
                     if (state.statusBanner != null) {
@@ -115,6 +122,8 @@ class MainActivity : ComponentActivity() {
                                 onDeleteCustomChart = viewModel::deleteCustomChart,
                                 onImportOsz = { oszPicker.launch(arrayOf("*/*")) },
                                 onImportAudio = { audioPicker.launch(arrayOf("audio/*", "video/*")) },
+                                onOpenFolder = { viewModel.openFolderModal(FolderPickTarget.AUTO_CHART) },
+                                onOpenDownloader = viewModel::openDownloaderModal,
                                 onOpenYouTube = { viewModel.setShowYouTubeModal(true) },
                                 onOpenEditor = { viewModel.setShowEditorModal(true) },
                                 onOpenSettings = { viewModel.setShowSettings(true) },
@@ -177,7 +186,9 @@ class MainActivity : ComponentActivity() {
                     if (state.showYouTubeModal) {
                         YouTubeDialog(
                             pairedAudioName = state.pairedYouTubeAudio?.displayName,
+                            hasLinkedFolder = !state.settings.linkedFolderUri.isNullOrBlank(),
                             onPickPairedAudio = { pairedYtAudioPicker.launch(arrayOf("audio/*", "video/*")) },
+                            onPickPairedFromFolder = { viewModel.openFolderModal(FolderPickTarget.PAIR_YOUTUBE) },
                             onClearPairedAudio = viewModel::clearPairedYouTubeAudio,
                             onConfirm = viewModel::launchYouTubeLevel,
                             onDismiss = { viewModel.setShowYouTubeModal(false) },
@@ -204,10 +215,40 @@ class MainActivity : ComponentActivity() {
                         AttachAudioDialog(
                             chartTitle = pendingChartAudio.beatmap.title,
                             chartFormatLabel = pendingChartAudio.formatLabel,
+                            hasLinkedFolder = !state.settings.linkedFolderUri.isNullOrBlank(),
                             onAttachAudio = { attachChartAudioPicker.launch(arrayOf("audio/*", "video/*")) },
+                            onPickFromFolder = { viewModel.openFolderModal(FolderPickTarget.ATTACH_TO_CHART) },
                             onSwitchToArrows = viewModel::switchToArrowNotes,
                             isArrowsActive = state.settings.noteShape == NoteShape.ARROWS,
                             onSkip = viewModel::dismissPendingChartAudio,
+                        )
+                    }
+
+                    // Linked local Music Folder browser modal (zero storage permissions via SAF)
+                    if (state.folderState.visible) {
+                        FolderLibraryDialog(
+                            folderLabel = state.folderState.folderLabel,
+                            items = state.folderState.items,
+                            isScanning = state.folderState.isScanning,
+                            targetMode = state.folderState.targetMode,
+                            onPickFolder = { folderTreePicker.launch(null) },
+                            onRefresh = viewModel::refreshLinkedFolder,
+                            onUnlink = viewModel::unlinkFolder,
+                            onSelectItem = viewModel::onFolderItemSelected,
+                            onDismiss = viewModel::dismissFolderModal,
+                        )
+                    }
+
+                    // Online osu!mania beatmap mirror downloader modal
+                    if (state.downloaderState.visible) {
+                        BeatmapDownloaderDialog(
+                            state = state.downloaderState,
+                            onQueryChange = viewModel::onDownloaderQueryChange,
+                            onStatusFilterChange = viewModel::onDownloaderStatusChange,
+                            onKeyFilterChange = viewModel::onDownloaderKeyChange,
+                            onSearch = viewModel::searchBeatmapMirrors,
+                            onDownload = viewModel::downloadBeatmapSet,
+                            onDismiss = viewModel::dismissDownloaderModal,
                         )
                     }
 

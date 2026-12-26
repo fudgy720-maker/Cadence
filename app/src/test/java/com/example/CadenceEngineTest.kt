@@ -207,4 +207,18 @@ class CadenceEngineTest {
         assertEquals("data", String(header, 36, 4, Charsets.US_ASCII))
         assertEquals(dataBytes.toInt(), bb.getInt(40))
     }
+
+    @Test
+    fun localFolderScannerClassifiesSupportedMediaAndFormatsSizes() {
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedAudio("track.mp3", "audio/mpeg"))
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedAudio("inst.ogg", null))
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedAudio("song.flac", null))
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedVideo("clip.mp4", "video/mp4"))
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedVideo("mv.webm", null))
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedChart("map.osz"))
+        assertTrue(com.example.data.LocalFolderScanner.isSupportedChart("bopeebo.json"))
+        assertEquals(false, com.example.data.LocalFolderScanner.isSupportedChart("readme.txt"))
+        assertEquals("512 KB", com.example.data.LocalFolderScanner.formatFileSize(512 * 1024L))
+        assertEquals("3.5 MB", com.example.data.LocalFolderScanner.formatFileSize((3.5 * 1024 * 1024).toLong()))
+    }
 }

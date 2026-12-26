@@ -35,9 +35,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.OndemandVideo
@@ -113,6 +115,8 @@ fun SongSelectScreen(
     onDeleteCustomChart: (Beatmap) -> Unit,
     onImportOsz: () -> Unit,
     onImportAudio: () -> Unit,
+    onOpenFolder: () -> Unit,
+    onOpenDownloader: () -> Unit,
     onOpenYouTube: () -> Unit,
     onOpenEditor: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -297,6 +301,7 @@ fun SongSelectScreen(
                 EmptyLibraryStage(
                     onImportOsz = onImportOsz,
                     onImportAudio = onImportAudio,
+                    onOpenDownloader = onOpenDownloader,
                     onOpenYouTube = onOpenYouTube,
                     onOpenEditor = onOpenEditor,
                     modifier = Modifier
@@ -390,6 +395,15 @@ fun SongSelectScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SpatialPillButton(
+                        text = "Download",
+                        icon = Icons.Rounded.CloudDownload,
+                        onClick = onOpenDownloader,
+                        containerColor = OsuPink,
+                        contentColor = Color.White,
+                        elevation = 6.dp,
+                        testTag = "open_downloader_button",
+                    )
+                    SpatialPillButton(
                         text = ".osz / .osu",
                         icon = Icons.Rounded.FileUpload,
                         onClick = onImportOsz,
@@ -406,6 +420,15 @@ fun SongSelectScreen(
                         contentColor = MintGlow,
                         elevation = 4.dp,
                         testTag = "import_audio_button",
+                    )
+                    SpatialPillButton(
+                        text = "Folder",
+                        icon = Icons.Rounded.FolderOpen,
+                        onClick = onOpenFolder,
+                        containerColor = SlateElevated.copy(alpha = 0.94f),
+                        contentColor = if (!settings.linkedFolderUri.isNullOrBlank()) MintGlow else TextPrimary,
+                        elevation = 4.dp,
+                        testTag = "open_folder_button",
                     )
                     SpatialPillButton(
                         text = "YouTube",
@@ -807,6 +830,7 @@ private fun OsuCarouselCard(
 private fun EmptyLibraryStage(
     onImportOsz: () -> Unit,
     onImportAudio: () -> Unit,
+    onOpenDownloader: () -> Unit,
     onOpenYouTube: () -> Unit,
     onOpenEditor: () -> Unit,
     modifier: Modifier = Modifier,
@@ -836,9 +860,18 @@ private fun EmptyLibraryStage(
                 color = TextPrimary,
             )
             Text(
-                text = "Import an osu! beatmap (.osz / .osu), a Friday Night Funkin' .json chart, auto-chart a local song, or sync with YouTube.",
+                text = "Download ranked osu!mania charts directly, import .osz / .osu or Friday Night Funkin' .json files, auto-chart any song or video, or sync with YouTube.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary,
+            )
+            SpatialPillButton(
+                text = "Browse osu!mania Charts",
+                icon = Icons.Rounded.CloudDownload,
+                onClick = onOpenDownloader,
+                containerColor = OsuPink,
+                contentColor = Color.White,
+                elevation = 8.dp,
+                testTag = "empty_download_mania",
             )
         }
 
